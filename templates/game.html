@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Game — Word Hunt</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.2/dist/socket.io.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --accent: #5b4fcf;
+      --accent-glow: rgba(91,79,207,0.35);
+      --mint: #10b981;
+      --amber: #f59e0b;
+      --text: #f0eeff;
+      --text-mid: rgba(240,238,255,0.6);
+      --text-soft: rgba(240,238,255,0.35);
+      --border: rgba(255,255,255,0.08);
+      --cell: 38px;
+    }
+
+    body {
+      font-family: 'Space Grotesk', sans-serif;
+      background: #0f0e1a;
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .bg-grid {
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(91,79,207,0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(91,79,207,0.06) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+    }
+
+    header {
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 12px;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .logo-sm {
+      width: 34px; height: 34px;
+      background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      border-radius: 9px; display: flex; align-items: center; justify-content: center;
+      font-family: 'Space Mono', monospace; font-size: 14px; font-weight: 700; color: #fff;
+    }
+
+    .room-pill {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      border-radius: 20px; padding: 5px 14px;
+      font-family: 'Space Mono', monospace; font-size: 13px; letter-spacing: 2px;
+    }
+
+    .turn-banner {
+      margin-left: auto;
+      padding: 6px 16px; border-radius: 20px;
+      font-size: 13px; font-weight: 600;
+      transition: all 0.3s;
+    }
+    .turn-banner.your-turn {
+      background: rgba(16,185,129,0.15);
+      border: 1px solid rgba(16,185,129,0.4);
+      color: #34d399;
+    }
+    .turn-banner.other-turn {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+
+    .game-area {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* LEFT — word list */
+    .words-panel {
+      width: 180px; flex-shrink: 0;
+      border-right: 1px solid var(--border);
+      padding: 20px 16px;
+      overflow-y: auto;
+    }
+
+    .panel-title {
+      font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--text-soft);
+      margin-bottom: 12px;
+    }
+
+    .word-item {
+      padding: 7px 10px; border-radius: 8px;
+      font-family: 'Space Mono', monospace; font-size: 13px;
+      margin-bottom: 4px; transition: all 0.3s;
+      color: var(--text);
+      border: 1px solid transparent;
+    }
+
+    .word-item.found {
+      background: rgba(16,185,129,0.1);
+      border-color: rgba(16,185,129,0.25);
+      color: #34d399;
+      text-decoration: line-through;
+    }
+
+    /* CENTER — grid */
+    .grid-container {
+      flex: 1;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+      overflow: auto;
+      position: relative;
+    }
+
+    .grid-wrap { position: relative; user-select: none; }
+
+    .grid-table {
+      border-collapse: collapse;
+      position: relative;
+    }
+
+    .grid-table td {
+      width: var(--cell); height: var(--cell);
+      text-align: center; vertical-align: middle;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px; font-weight: 700;
+      cursor: pointer;
+      border-radius: 6px;
+      color: var(--text-mid);
+      transition: background 0.1s, color 0.1s;
+      position: relative;
+    }
+
+    .grid-table td.selecting {
+      background: rgba(91,79,207,0.25);
+      color: #fff;
+    }
+
+    .grid-table td.found-cell {
+      background: rgba(16,185,129,0.18) !important;
+      color: #34d399 !important;
+    }
+
+    .grid-table td.locked {
+      cursor: default;
+    }
+
+    /* RIGHT — scoreboard */
+    .score-panel {
+      width: 200px; flex-shrink: 0;
+      border-left: 1px solid var(--border);
+      padding: 20px 16px;
+      overflow-y: auto;
+    }
+
+    .score-card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px;
+      margin-bottom: 8px;
+      transition: border-color 0.3s, background 0.3s;
+    }
+
+    .score-card.active-player {
+      border-color: rgba(91,79,207,0.4);
+      background: rgba(91,79,207,0.08);
+    }
+
+    .score-card .sc-name {
+      font-size: 13px; font-weight: 600; margin-bottom: 4px;
+      display: flex; align-items: center; gap: 6px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .turn-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--mint); flex-shrink: 0;
+      display: none;
+    }
+    .active-player .turn-dot { display: block; }
+
+    .score-val {
+      font-family: 'Space Mono', monospace;
+      font-size: 22px; font-weight: 700;
+      color: var(--text);
+    }
+
+    .score-label { font-size: 11px; color: var(--text-soft); }
+
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(16,185,129,0.9); color: #fff;
+      padding: 12px 24px; border-radius: 100px;
+      font-size: 14px; font-weight: 600;
+      opacity: 0; transition: opacity 0.3s;
+      pointer-events: none; z-index: 100;
+    }
+    .toast.show { opacity: 1; }
+    .toast.error { background: rgba(239,68,68,0.9); }
+
+    /* Game Over Overlay */
+    .overlay {
+      position: fixed; inset: 0;
+      background: rgba(10,10,20,0.88);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 200; opacity: 0; pointer-events: none;
+      transition: opacity 0.4s;
+    }
+    .overlay.show { opacity: 1; pointer-events: all; }
+
+    .gameover-card {
+      background: #1a1930;
+      border: 1px solid rgba(91,79,207,0.3);
+      border-radius: 24px; padding: 40px 36px;
+      text-align: center; max-width: 380px; width: 90%;
+    }
+
+    .trophy { font-size: 56px; margin-bottom: 12px; }
+    .gameover-card h2 { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+    .gameover-card .winner-name { color: #a89ff8; font-size: 18px; margin-bottom: 24px; }
+
+    .final-scores { text-align: left; margin-bottom: 28px; }
+    .final-score-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 14px; border-radius: 10px; margin-bottom: 6px;
+    }
+    .final-score-row.first { background: rgba(91,79,207,0.15); }
+    .final-score-row .fn { font-size: 14px; font-weight: 500; }
+    .final-score-row .fp {
+      font-family: 'Space Mono', monospace;
+      font-size: 16px; font-weight: 700; color: #a89ff8;
+    }
+
+    .btn-play-again {
+      width: 100%; background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      border: none; border-radius: 12px; padding: 14px;
+      font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600;
+      color: #fff; cursor: pointer;
+    }
+
+    @media (max-width: 700px) {
+      .words-panel { width: 120px; }
+      .score-panel { width: 140px; }
+      :root { --cell: 28px; }
+      .grid-table td { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <header>
+    <div class="logo-sm">W</div>
+    <div class="room-pill" id="roomPill">------</div>
+    <div class="turn-banner other-turn" id="turnBanner">Loading…</div>
+  </header>
+
+  <div class="game-area">
+    <!-- Word List -->
+    <div class="words-panel">
+      <div class="panel-title">Find these</div>
+      <div id="wordList"></div>
+    </div>
+
+    <!-- Grid -->
+    <div class="grid-container">
+      <div class="grid-wrap">
+        <table class="grid-table" id="gridTable"></table>
+      </div>
+    </div>
+
+    <!-- Scoreboard -->
+    <div class="score-panel">
+      <div class="panel-title">Scoreboard</div>
+      <div id="scoreCards"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- Game Over Overlay -->
+  <div class="overlay" id="overlay">
+    <div class="gameover-card">
+      <div class="trophy">🏆</div>
+      <h2>Puzzle complete!</h2>
+      <p class="winner-name" id="winnerName">Winner loading…</p>
+      <div class="final-scores" id="finalScores"></div>
+      <button class="btn-play-again" onclick="window.location='/lobby'">Play again →</button>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    const ROOM = "{{ room }}";
+    const playerName = localStorage.getItem('playerName') || 'Player';
+    const isOwner = localStorage.getItem('isOwner') === 'true';
+
+    let grid = JSON.parse(localStorage.getItem('gameGrid') || '[]');
+    let words = JSON.parse(localStorage.getItem('gameWords') || '[]');
+    let scores = JSON.parse(localStorage.getItem('initialScores') || '{}');
+    let foundWords = [];
+    let currentPlayer = localStorage.getItem('currentPlayer') || '';
+    let myTurn = false;
+
+    // Selection state
+    let selecting = false;
+    let startCell = null;
+    let selectedCells = [];
+    let foundCells = new Set(); // "r,c" strings
+
+    document.getElementById('roomPill').textContent = ROOM;
+
+    function buildGrid() {
+      const table = document.getElementById('gridTable');
+      table.innerHTML = '';
+      if (!grid.length) return;
+      grid.forEach((row, r) => {
+        const tr = document.createElement('tr');
+        row.forEach((letter, c) => {
+          const td = document.createElement('td');
+          td.textContent = letter;
+          td.dataset.r = r;
+          td.dataset.c = c;
+          td.addEventListener('mousedown', onCellStart);
+          td.addEventListener('mouseover', onCellOver);
+          td.addEventListener('touchstart', onTouchStart, {passive: true});
+          td.addEventListener('touchmove', onTouchMove, {passive: true});
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+      document.addEventListener('mouseup', onCellEnd);
+      document.addEventListener('touchend', onCellEnd);
+    }
+
+    function buildWordList() {
+      const container = document.getElementById('wordList');
+      container.innerHTML = '';
+      words.forEach(w => {
+        const el = document.createElement('div');
+        el.className = 'word-item';
+        el.id = 'word-' + w;
+        el.textContent = w;
+        container.appendChild(el);
+      });
+    }
+
+    function buildScores() {
+      const container = document.getElementById('scoreCards');
+      container.innerHTML = '';
+      const sorted = Object.entries(scores).sort((a,b) => b[1]-a[1]);
+      sorted.forEach(([name, pts]) => {
+        const card = document.createElement('div');
+        card.className = 'score-card' + (name === currentPlayer ? ' active-player' : '');
+        card.id = 'score-' + name;
+        card.innerHTML = `
+          <div class="sc-name">
+            <span class="turn-dot"></span>
+            <span style="overflow:hidden;text-overflow:ellipsis">${name}</span>
+          </div>
+          <div class="score-val">${pts}</div>
+          <div class="score-label">pts</div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function updateTurnUI() {
+      myTurn = currentPlayer === playerName;
+      const banner = document.getElementById('turnBanner');
+      if (myTurn) {
+        banner.textContent = '⚡ Your turn!';
+        banner.className = 'turn-banner your-turn';
+      } else {
+        banner.textContent = currentPlayer + "'s turn";
+        banner.className = 'turn-banner other-turn';
+      }
+      document.querySelectorAll('.score-card').forEach(c => c.classList.remove('active-player'));
+      const active = document.getElementById('score-' + currentPlayer);
+      if (active) active.classList.add('active-player');
+    }
+
+    function getCell(r, c) {
+      return document.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+    }
+
+    function clearSelection() {
+      selectedCells.forEach(([r,c]) => {
+        const td = getCell(r, c);
+        if (td && !foundCells.has(r+','+c)) td.classList.remove('selecting');
+      });
+      selectedCells = [];
+    }
+
+    function highlightSelection(cells) {
+      clearSelection();
+      cells.forEach(([r,c]) => {
+        const td = getCell(r, c);
+        if (td && !foundCells.has(r+','+c)) td.classList.add('selecting');
+      });
+      selectedCells = cells;
+    }
+
+    function getCellsInLine(r1,c1,r2,c2) {
+      const dr = Math.sign(r2-r1), dc = Math.sign(c2-c1);
+      const lenR = Math.abs(r2-r1), lenC = Math.abs(c2-c1);
+      if (dr === 0 && dc === 0) return [[r1,c1]];
+      if (dr !== 0 && dc !== 0 && lenR !== lenC) return null;
+      const len = Math.max(lenR, lenC);
+      const cells = [];
+      for (let i = 0; i <= len; i++) {
+        cells.push([r1 + dr*i, c1 + dc*i]);
+      }
+      return cells;
+    }
+
+    function onCellStart(e) {
+      if (!myTurn) return;
+      selecting = true;
+      const r = +e.target.dataset.r, c = +e.target.dataset.c;
+      startCell = [r, c];
+      highlightSelection([[r,c]]);
+    }
+
+    function onCellOver(e) {
+      if (!selecting || !myTurn) return;
+      const r = +e.target.dataset.r, c = +e.target.dataset.c;
+      const cells = getCellsInLine(startCell[0], startCell[1], r, c);
+      if (cells) highlightSelection(cells);
+    }
+
+    function onTouchStart(e) {
+      if (!myTurn) return;
+      const touch = e.touches[0];
+      const el = document.elementFromPoint(touch.clientX, touch.clientY);
+      if (el && el.dataset.r != null) {
+        selecting = true;
+        startCell = [+el.dataset.r, +el.dataset.c];
+        highlightSelection([startCell]);
+      }
+    }
+
+    function onTouchMove(e) {
+      if (!selecting || !myTurn) return;
+      const touch = e.touches[0];
+      const el = document.elementFromPoint(touch.clientX, touch.clientY);
+      if (el && el.dataset.r != null) {
+        const r = +el.dataset.r, c = +el.dataset.c;
+        const cells = getCellsInLine(startCell[0], startCell[1], r, c);
+        if (cells) highlightSelection(cells);
+      }
+    }
+
+    function onCellEnd() {
+      if (!selecting) return;
+      selecting = false;
+      if (selectedCells.length < 2) { clearSelection(); return; }
+      const word = selectedCells.map(([r,c]) => grid[r][c]).join('');
+      const wordRev = word.split('').reverse().join('');
+      const check = words.includes(word) ? word : (words.includes(wordRev) ? wordRev : null);
+      if (check && !foundWords.includes(check)) {
+        socket.emit('submit_word', {
+          roomCode: ROOM,
+          word: check,
+          cells: selectedCells,
+          playerName
+        });
+      } else {
+        showToast('Not a word — try again!', true);
+        clearSelection();
+      }
+    }
+
+    function markFoundCells(cells) {
+      cells.forEach(([r,c]) => {
+        foundCells.add(r+','+c);
+        const td = getCell(r, c);
+        if (td) {
+          td.classList.remove('selecting');
+          td.classList.add('found-cell');
+        }
+      });
+    }
+
+    let toastTimer;
+    function showToast(msg, isError) {
+      clearTimeout(toastTimer);
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast show' + (isError ? ' error' : '');
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    // Socket events
+    socket.on('connect', () => {
+      // Re-request room state if grid is empty (page refresh)
+      if (!grid.length) {
+        socket.emit('get_room_info', { roomCode: ROOM, isOwner, playerName });
+      }
+    });
+
+    socket.on('word_found', data => {
+      foundWords = data.foundWords;
+      scores = data.scores;
+      currentPlayer = data.nextPlayer;
+      markFoundCells(data.cells);
+      const wordEl = document.getElementById('word-' + data.word);
+      if (wordEl) wordEl.classList.add('found');
+      buildScores();
+      updateTurnUI();
+      const byMe = data.foundBy === playerName;
+      showToast((byMe ? '🎉 You found ' : data.foundBy + ' found ') + data.word + '!');
+      selectedCells = [];
+    });
+
+    socket.on('word_invalid', data => {
+      showToast('Not quite right — keep looking!', true);
+      clearSelection();
+      currentPlayer = data.nextPlayer;
+      updateTurnUI();
+    });
+
+    socket.on('not_your_turn', () => {
+      showToast("It's not your turn!", true);
+      clearSelection();
+    });
+
+    socket.on('game_over', data => {
+      scores = data.scores;
+      buildScores();
+      const sorted = Object.entries(scores).sort((a,b)=>b[1]-a[1]);
+      document.getElementById('winnerName').textContent = '🎉 ' + data.winner + ' wins!';
+      const fs = document.getElementById('finalScores');
+      fs.innerHTML = '';
+      sorted.forEach(([name, pts], i) => {
+        const row = document.createElement('div');
+        row.className = 'final-score-row' + (i===0 ? ' first' : '');
+        row.innerHTML = `<span class="fn">${i===0?'🥇 ':''}${name}</span><span class="fp">${pts} pts</span>`;
+        fs.appendChild(row);
+      });
+      setTimeout(() => document.getElementById('overlay').classList.add('show'), 600);
+    });
+
+    socket.on('player_update', data => {
+      // Players joined/left — update scores display
+      data.players.forEach(name => {
+        if (!(name in scores)) scores[name] = 0;
+      });
+      buildScores();
+    });
+
+    // Init
+    buildGrid();
+    buildWordList();
+    buildScores();
+    updateTurnUI();
+  </script>
+</body>
+</html>

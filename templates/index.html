@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Word Hunt — Multiplayer Puzzle</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --ink: #1a1a2e;
+      --ink-mid: #3d3d5c;
+      --ink-soft: #7b7b9a;
+      --surface: #ffffff;
+      --surface-raised: #f4f3ff;
+      --accent: #5b4fcf;
+      --accent-light: #ede9ff;
+      --accent-glow: #7c6fef;
+      --mint: #10b981;
+      --mint-light: #d1fae5;
+      --amber: #f59e0b;
+      --amber-light: #fef3c7;
+      --border: #e2e0f0;
+      --radius: 14px;
+    }
+
+    body {
+      font-family: 'Space Grotesk', sans-serif;
+      background: #0f0e1a;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(91, 79, 207, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(91, 79, 207, 0.08) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+    }
+
+    .bg-orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(80px);
+      pointer-events: none;
+    }
+    .orb-1 { width: 500px; height: 500px; background: rgba(91, 79, 207, 0.18); top: -100px; left: -100px; }
+    .orb-2 { width: 400px; height: 400px; background: rgba(16, 185, 129, 0.1); bottom: -80px; right: -80px; }
+
+    .card {
+      position: relative;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 24px;
+      padding: 52px 48px;
+      width: 420px;
+      backdrop-filter: blur(16px);
+      text-align: center;
+    }
+
+    .logo-mark {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 28px;
+      font-family: 'Space Mono', monospace;
+      font-size: 24px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: -1px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      color: #f0eeff;
+      letter-spacing: -0.5px;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 36px;
+      line-height: 1.5;
+    }
+
+    .input-group {
+      position: relative;
+      margin-bottom: 24px;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.35);
+      margin-bottom: 8px;
+      text-align: left;
+    }
+
+    .input-group input {
+      width: 100%;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 16px;
+      color: #f0eeff;
+      outline: none;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .input-group input::placeholder { color: rgba(255,255,255,0.2); }
+    .input-group input:focus {
+      border-color: rgba(91, 79, 207, 0.6);
+      background: rgba(91, 79, 207, 0.08);
+    }
+
+    .error-msg {
+      color: #f87171;
+      font-size: 13px;
+      margin-top: -16px;
+      margin-bottom: 16px;
+      text-align: left;
+      display: none;
+    }
+
+    .btn-primary {
+      width: 100%;
+      background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      border: none;
+      border-radius: 12px;
+      padding: 15px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 16px;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      letter-spacing: 0.01em;
+    }
+
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:active { transform: scale(0.98); }
+
+    .floating-letters {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .float-letter {
+      position: absolute;
+      font-family: 'Space Mono', monospace;
+      font-size: 20px;
+      font-weight: 700;
+      color: rgba(91, 79, 207, 0.15);
+      animation: floatUp linear infinite;
+    }
+
+    @keyframes floatUp {
+      from { transform: translateY(110vh) rotate(0deg); opacity: 0; }
+      10% { opacity: 1; }
+      90% { opacity: 1; }
+      to { transform: translateY(-10vh) rotate(360deg); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="floating-letters" id="floatingLetters"></div>
+
+  <div class="card">
+    <div class="logo-mark">W</div>
+    <h1>Word Hunt</h1>
+    <p class="subtitle">Find hidden words before your friends do.<br>Enter your name to begin.</p>
+
+    <div class="input-group">
+      <label>Your name</label>
+      <input type="text" id="nameInput" placeholder="e.g. Alex, Priya, Sam…" maxlength="18" autocomplete="off" />
+    </div>
+    <p class="error-msg" id="errorMsg">Please enter your name first.</p>
+
+    <button class="btn-primary" onclick="proceed()">Enter the lobby →</button>
+  </div>
+
+  <script>
+    // Floating background letters
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const container = document.getElementById('floatingLetters');
+    for (let i = 0; i < 22; i++) {
+      const el = document.createElement('div');
+      el.className = 'float-letter';
+      el.textContent = letters[Math.floor(Math.random() * letters.length)];
+      el.style.left = Math.random() * 100 + 'vw';
+      el.style.animationDuration = (12 + Math.random() * 16) + 's';
+      el.style.animationDelay = (Math.random() * 14) + 's';
+      el.style.fontSize = (14 + Math.random() * 14) + 'px';
+      container.appendChild(el);
+    }
+
+    document.getElementById('nameInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') proceed();
+    });
+
+    function proceed() {
+      const name = document.getElementById('nameInput').value.trim();
+      const err = document.getElementById('errorMsg');
+      if (!name) {
+        err.style.display = 'block';
+        document.getElementById('nameInput').focus();
+        return;
+      }
+      err.style.display = 'none';
+      localStorage.setItem('playerName', name);
+      window.location = '/lobby';
+    }
+  </script>
+</body>
+</html>

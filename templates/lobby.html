@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lobby — Word Hunt</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.2/dist/socket.io.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --accent: #5b4fcf;
+      --accent-light: rgba(91,79,207,0.12);
+      --mint: #10b981;
+      --mint-light: rgba(16,185,129,0.12);
+      --border: rgba(255,255,255,0.08);
+      --text: #f0eeff;
+      --text-mid: rgba(240,238,255,0.6);
+      --text-soft: rgba(240,238,255,0.35);
+    }
+
+    body {
+      font-family: 'Space Grotesk', sans-serif;
+      background: #0f0e1a;
+      min-height: 100vh;
+      color: var(--text);
+    }
+
+    .bg-grid {
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(91,79,207,0.07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(91,79,207,0.07) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+    }
+
+    header {
+      padding: 20px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+    }
+
+    .logo-sm {
+      width: 38px; height: 38px;
+      background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Space Mono', monospace;
+      font-size: 16px; font-weight: 700; color: #fff;
+    }
+
+    header h1 { font-size: 18px; font-weight: 600; }
+    header .player-tag {
+      margin-left: auto;
+      background: var(--accent-light);
+      border: 1px solid rgba(91,79,207,0.3);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 13px;
+      color: #a89ff8;
+    }
+
+    .main {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 48px 24px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      position: relative;
+    }
+
+    @media (max-width: 620px) { .main { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+    }
+
+    .panel-header {
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    .panel-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+
+    .icon-create { background: var(--accent-light); }
+    .icon-join { background: var(--mint-light); }
+
+    .panel-header h2 { font-size: 16px; font-weight: 600; }
+    .panel-header p { font-size: 12px; color: var(--text-soft); margin-top: 2px; }
+
+    .field-label {
+      font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--text-soft);
+      display: block; margin-bottom: 8px;
+    }
+
+    input[type=text] {
+      width: 100%;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 15px; color: var(--text);
+      outline: none; margin-bottom: 16px;
+      transition: border-color 0.2s;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    input[type=text]::placeholder { color: var(--text-soft); text-transform: none; letter-spacing: 0; }
+    input[type=text]:focus { border-color: rgba(91,79,207,0.5); }
+
+    .btn {
+      width: 100%; border: none; border-radius: 10px;
+      padding: 13px; font-family: 'Space Grotesk', sans-serif;
+      font-size: 15px; font-weight: 600; cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-create { background: linear-gradient(135deg, #5b4fcf, #7c6fef); color: #fff; }
+    .btn-join { background: linear-gradient(135deg, #059669, #10b981); color: #fff; }
+    .btn-create:hover:not(:disabled), .btn-join:hover:not(:disabled) { opacity: 0.88; }
+
+    .error { color: #f87171; font-size: 13px; margin-top: -8px; margin-bottom: 12px; }
+
+    /* Waiting room */
+    .waiting-room {
+      display: none;
+      grid-column: 1 / -1;
+    }
+
+    .waiting-room.active { display: block; }
+
+    .room-code-display {
+      display: flex; align-items: center; gap: 16px;
+      background: var(--accent-light);
+      border: 1px solid rgba(91,79,207,0.25);
+      border-radius: 16px;
+      padding: 20px 24px;
+      margin-bottom: 24px;
+    }
+
+    .room-code-big {
+      font-family: 'Space Mono', monospace;
+      font-size: 36px; font-weight: 700; color: #a89ff8;
+      letter-spacing: 6px;
+    }
+
+    .copy-btn {
+      margin-left: auto;
+      background: rgba(91,79,207,0.2);
+      border: 1px solid rgba(91,79,207,0.3);
+      border-radius: 8px;
+      padding: 8px 16px;
+      color: #a89ff8;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(91,79,207,0.3); }
+
+    .room-info { font-size: 13px; color: var(--text-soft); margin-top: 4px; }
+
+    .players-section h3 {
+      font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--text-soft);
+      margin-bottom: 12px;
+    }
+
+    .players-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 10px;
+      margin-bottom: 24px;
+      min-height: 56px;
+    }
+
+    .player-chip {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex; align-items: center; gap: 10px;
+      font-size: 14px; font-weight: 500;
+      animation: popIn 0.25s ease;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.85); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .player-avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; color: #fff;
+      flex-shrink: 0;
+    }
+
+    .owner-badge {
+      font-size: 10px; padding: 2px 7px;
+      background: rgba(245,158,11,0.15);
+      border: 1px solid rgba(245,158,11,0.3);
+      border-radius: 6px; color: #fbbf24; margin-left: auto;
+    }
+
+    .btn-start {
+      background: linear-gradient(135deg, #5b4fcf, #7c6fef);
+      color: #fff; width: 100%; border: none; border-radius: 12px;
+      padding: 15px; font-family: 'Space Grotesk', sans-serif;
+      font-size: 16px; font-weight: 600; cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    .btn-start:hover { opacity: 0.88; }
+    .btn-start:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .waiting-hint {
+      text-align: center; font-size: 13px; color: var(--text-soft);
+      margin-top: 12px; display: flex; align-items: center;
+      justify-content: center; gap: 8px;
+    }
+
+    .dot-pulse { display: flex; gap: 4px; }
+    .dot-pulse span {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: var(--text-soft); animation: pulse 1.2s infinite;
+    }
+    .dot-pulse span:nth-child(2) { animation-delay: 0.2s; }
+    .dot-pulse span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes pulse { 0%,80%,100%{opacity:0.2} 40%{opacity:1} }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <header>
+    <div class="logo-sm">W</div>
+    <div>
+      <h1>Word Hunt</h1>
+    </div>
+    <div class="player-tag" id="playerTag">…</div>
+  </header>
+
+  <div class="main">
+    <!-- Create Room -->
+    <div class="panel" id="createPanel">
+      <div class="panel-header">
+        <div class="panel-icon icon-create">🏠</div>
+        <div>
+          <h2>Create a room</h2>
+          <p>Start a new game, invite friends</p>
+        </div>
+      </div>
+      <button class="btn btn-create" onclick="createRoom()">Create room</button>
+    </div>
+
+    <!-- Join Room -->
+    <div class="panel" id="joinPanel">
+      <div class="panel-header">
+        <div class="panel-icon icon-join">🔗</div>
+        <div>
+          <h2>Join a room</h2>
+          <p>Enter a 6-letter room code</p>
+        </div>
+      </div>
+      <label class="field-label">Room code</label>
+      <input type="text" id="joinCode" placeholder="ABCDEF" maxlength="6" />
+      <p class="error" id="joinError" style="display:none"></p>
+      <button class="btn btn-join" onclick="joinRoom()">Join room</button>
+    </div>
+
+    <!-- Waiting Room -->
+    <div class="panel waiting-room" id="waitingRoom">
+      <div class="room-code-display">
+        <div>
+          <div style="font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-soft);margin-bottom:6px;">Room code</div>
+          <div class="room-code-big" id="displayCode">------</div>
+          <div class="room-info">Share this code with your friends</div>
+        </div>
+        <button class="copy-btn" onclick="copyCode()">Copy code</button>
+      </div>
+
+      <div class="players-section">
+        <h3>Players in room (<span id="playerCount">0</span>)</h3>
+        <div class="players-grid" id="playerGrid"></div>
+      </div>
+
+      <button class="btn-start" id="startBtn" onclick="startGame()" disabled style="display:none">
+        Start game →
+      </button>
+
+      <div class="waiting-hint" id="waitingHint">
+        <div class="dot-pulse"><span></span><span></span><span></span></div>
+        Waiting for the host to start…
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    const playerName = localStorage.getItem('playerName') || 'Player';
+    let currentRoom = null;
+    let isOwner = false;
+    let ownerName = '';
+
+    document.getElementById('playerTag').textContent = '👤 ' + playerName;
+    document.getElementById('joinCode').addEventListener('keydown', e => {
+      if (e.key === 'Enter') joinRoom();
+    });
+
+    function showWaitingRoom() {
+      document.getElementById('createPanel').style.display = 'none';
+      document.getElementById('joinPanel').style.display = 'none';
+      document.getElementById('waitingRoom').classList.add('active');
+    }
+
+    function createRoom() {
+      socket.emit('create_room', { playerName });
+    }
+
+    function joinRoom() {
+      const code = document.getElementById('joinCode').value.trim().toUpperCase();
+      if (code.length !== 6) {
+        showJoinError('Enter a valid 6-letter room code.');
+        return;
+      }
+      socket.emit('join_room_req', { playerName, roomCode: code });
+    }
+
+    function showJoinError(msg) {
+      const el = document.getElementById('joinError');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    function updatePlayerGrid(players, owner) {
+      const grid = document.getElementById('playerGrid');
+      grid.innerHTML = '';
+      document.getElementById('playerCount').textContent = players.length;
+      players.forEach(name => {
+        const chip = document.createElement('div');
+        chip.className = 'player-chip';
+        const initials = name.slice(0,2).toUpperCase();
+        const isOwnerPlayer = name === owner;
+        chip.innerHTML = `
+          <div class="player-avatar">${initials}</div>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${name}</span>
+          ${isOwnerPlayer ? '<span class="owner-badge">Host</span>' : ''}
+        `;
+        grid.appendChild(chip);
+      });
+
+      if (isOwner) {
+        const startBtn = document.getElementById('startBtn');
+        startBtn.disabled = players.length < 1;
+      }
+    }
+
+    function copyCode() {
+      if (currentRoom) {
+        navigator.clipboard.writeText(currentRoom).then(() => {
+          const btn = document.querySelector('.copy-btn');
+          btn.textContent = 'Copied!';
+          setTimeout(() => btn.textContent = 'Copy code', 2000);
+        });
+      }
+    }
+
+    function startGame() {
+      socket.emit('start_game', { roomCode: currentRoom });
+    }
+
+    socket.on('room_created', data => {
+      currentRoom = data.roomCode;
+      isOwner = true;
+      localStorage.setItem('roomCode', currentRoom);
+      localStorage.setItem('isOwner', 'true');
+      document.getElementById('displayCode').textContent = currentRoom;
+      showWaitingRoom();
+      document.getElementById('startBtn').style.display = 'block';
+      document.getElementById('waitingHint').style.display = 'none';
+      updatePlayerGrid([playerName], playerName);
+    });
+
+    socket.on('join_success', data => {
+      currentRoom = data.roomCode;
+      localStorage.setItem('roomCode', currentRoom);
+      localStorage.setItem('isOwner', 'false');
+      document.getElementById('displayCode').textContent = currentRoom;
+    });
+
+    socket.on('room_joined', data => {
+      ownerName = data.ownerName;
+      isOwner = data.isOwner;
+      showWaitingRoom();
+      updatePlayerGrid(data.players, ownerName);
+      if (!isOwner) {
+        document.getElementById('startBtn').style.display = 'none';
+        document.getElementById('waitingHint').style.display = 'flex';
+      } else {
+        document.getElementById('startBtn').style.display = 'block';
+        document.getElementById('waitingHint').style.display = 'none';
+      }
+    });
+
+    socket.on('player_update', data => {
+      ownerName = data.ownerName;
+      updatePlayerGrid(data.players, ownerName);
+    });
+
+    socket.on('join_error', data => {
+      showJoinError(data.message);
+    });
+
+    socket.on('game_started', data => {
+      const room = currentRoom;
+      const owner = isOwner;
+      localStorage.setItem('gameGrid', JSON.stringify(data.grid));
+      localStorage.setItem('gameWords', JSON.stringify(data.words));
+      localStorage.setItem('currentPlayer', data.currentPlayer);
+      localStorage.setItem('initialScores', JSON.stringify(data.scores));
+      window.location = '/game/' + room;
+    });
+  </script>
+</body>
+</html>
